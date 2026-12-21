@@ -78,6 +78,14 @@ body{
   transition: all 0.3s ease;
   z-index: 1000;
 }
+body.dark{--bg:#111827;--card:#1f2937;--muted:#cbd5e1;color:#f8fafc;background:linear-gradient(135deg,#111827 0%,#312e81 100%)}
+body.dark .response{background:#273449;color:#f8fafc;border-color:#475569}
+body.dark .response.selected,body.dark .response:hover{background:var(--accent);color:white}
+body.dark .score-pill{background:#273449;border-color:#475569}
+.topbar{justify-content:space-between;gap:12px}
+.topbar button{font:inherit;font-size:.9rem}
+.btn:focus-visible,.response:focus-visible,input:focus-visible{outline:3px solid #f59e0b;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
 .toast.show {
   opacity: 1;
   pointer-events: auto;
@@ -86,7 +94,7 @@ body{
 </head>
 <body>
 
-<div class="topbar">Emorae</div>
+<div class="topbar"><span>Emorae</span><button id="themeBtn" class="btn" type="button" aria-pressed="false">Dark mode</button></div>
 
 <main class="container">
   <!-- Welcome with name input -->
@@ -129,6 +137,7 @@ body{
       <button id="saveBtn" class="btn primary">💾 Save Result</button>
       <button id="exportPdfBtn" class="btn primary">Export PDF</button>
       <button id="copyBtn" class="btn">Copy Result</button>
+      <button id="shareBtn" class="btn">Share Result</button>
       <button id="restartBtn" class="btn">Take Again</button>
     </div>
   </section>
@@ -165,6 +174,7 @@ let answers = Array(QUESTIONS.length).fill(0);
 let current = 0;
 const total = QUESTIONS.length;
 let username = "";
+let currentResult = null;
 
 const el = id => document.getElementById(id);
 
@@ -176,6 +186,10 @@ function init(){
   el('saveBtn').onclick = saveResult;
   el('copyBtn').onclick = copyResult;
   el('exportPdfBtn').onclick = exportPDF;
+  el('shareBtn').onclick = shareResult;
+  const savedTheme = localStorage.getItem('emoti_theme');
+  if(savedTheme === 'dark') setTheme(true);
+  el('themeBtn').onclick = () => setTheme(!document.body.classList.contains('dark'));
   el('qTotal').textContent = total;
 }
 
@@ -196,8 +210,10 @@ function renderQuestion(){
   opts.innerHTML = '';
   const labels = ['Strongly Disagree','Disagree','Neutral','Agree','Strongly Agree'];
   for(let i=1;i<=5;i++){
-    const btn = document.createElement('div');
+    const btn = document.createElement('button');
+    btn.type = 'button';
     btn.className = 'response'+(answers[current]===i?' selected':'');
+    btn.setAttribute('aria-pressed', String(answers[current]===i));
     btn.textContent = labels[i-1];
     btn.onclick = ()=>{ answers[current]=i; renderQuestion(); updateProgress(); };
     opts.appendChild(btn);
@@ -255,11 +271,9 @@ function showResults(chosen, traitScores){
     summary.appendChild(div);
   }
 
-  const payload = { username, chosen: chosen.id, title:chosen.title, desc:chosen.desc, traitScores, timestamp: new Date().toISOString() };
-  const prev = JSON.parse(localStorage.getItem('emoti_saved_results')||'[]');
-  prev.push(payload);
-  localStorage.setItem('emoti_saved_results', JSON.stringify(prev));
-  showToast("Results saved successfully for " + username);
+  currentResult = { username, chosen: chosen.id, title:chosen.title, desc:chosen.desc, traitScores, timestamp: new Date().toISOString() };
+  el('saveBtn').textContent = 'Save Result';
+  showToast('Your result is ready. Choose Save Result to keep it on this device.');
 }
 
 function generateStory(chosen, traitScores){
@@ -275,11 +289,33 @@ function restart(){
   updateProgress();
 }
 
-function saveResult(){ showToast("Result saved for "+username); }
+function saveResult(){
+  if(!currentResult){ showToast('There is no result to save yet.'); return; }
+  try{
+    const stored = JSON.parse(localStorage.getItem('emoti_saved_results') || '[]');
+    const results = Array.isArray(stored) ? stored : [];
+    results.push(currentResult);
+    localStorage.setItem('emoti_saved_results', JSON.stringify(results));
+    el('saveBtn').textContent = 'Saved';
+    showToast('Result saved on this device.');
+  }catch(error){ showToast('Could not save the result. Check browser storage settings.'); }
+}
 
-function copyResult(){
-  const text = `My Emotional Archetype: ${el('archetypeTitle').innerText}\n${el('archetypeDesc').innerText}`;
-  navigator.clipboard.writeText(text).then(()=>showToast("Result copied successfully!"));
+function getShareText(){
+  return `My Emotional Archetype: ${el('archetypeTitle').innerText}\\n${el('archetypeDesc').innerText}`;
+}
+
+async function copyResult(){
+  try{ await navigator.clipboard.writeText(getShareText()); showToast('Result copied successfully!'); }
+  catch(error){ showToast('Clipboard access is unavailable in this browser.'); }
+}
+
+async function shareResult(){
+  const text = getShareText();
+  if(navigator.share){
+    try{ await navigator.share({title:'My Emorae result',text}); }
+    catch(error){ if(error.name !== 'AbortError') showToast('Sharing was unavailable.'); }
+  }else{ await copyResult(); }
 }
 
 function exportPDF(){
@@ -299,6 +335,13 @@ function exportPDF(){
   });
   doc.save('EmotiMirror_Result.pdf');
   showToast("PDF exported successfully!");
+}
+
+function setTheme(dark){
+  document.body.classList.toggle('dark', dark);
+  el('themeBtn').textContent = dark ? 'Light mode' : 'Dark mode';
+  el('themeBtn').setAttribute('aria-pressed', String(dark));
+  localStorage.setItem('emoti_theme', dark ? 'dark' : 'light');
 }
 
 function showToast(msg){
